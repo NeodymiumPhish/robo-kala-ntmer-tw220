@@ -5,6 +5,7 @@
  *
  * Copyright (c) 2025, Hong Zhu <vanyang.smail.nju.edu.cn>
  * Copyright (c) 2025, Pengyu Luo <mitltlatltl@gmail.com>
+ * Copyright (c) 2026, Mias van Klei <miasvanklei@outlook.com>
  */
 
 /dts-v1/;
@@ -520,7 +521,6 @@
 			regulator-max-microvolt = <880000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 			regulator-boot-on;
-			regulator-always-on;
 		};
 	};
 
@@ -555,8 +555,6 @@
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-			regulator-always-on;
-			regulator-boot-on;
 		};
 
 		vreg_l8c: ldo8 {
@@ -585,7 +583,6 @@
 			regulator-min-microvolt = <3008000>;
 			regulator-max-microvolt = <3960000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-			regulator-always-on;
 		};
 	};
 
@@ -646,6 +643,7 @@
 			regulator-min-microvolt = <912000>;
 			regulator-max-microvolt = <912000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-always-on;
 		};
 
 		vreg_l10d: ldo10 {
@@ -658,7 +656,7 @@
 };
 
 &dispcc0 {
-        status = "okay";
+	status = "okay";
 };
 
 &gpi_dma0 {
@@ -686,6 +684,26 @@
 
 &mdss0 {
 	status = "okay";
+};
+
+&mdss0_dp0 {
+	status = "okay";
+};
+
+&mdss0_dp0_out {
+	data-lanes = <0 1 2 3>;
+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+	remote-endpoint = <&usb_0_qmpphy_dp_in>;
+};
+
+&mdss0_dp1 {
+	status = "okay";
+};
+
+&mdss0_dp1_out {
+	data-lanes = <0 1 2 3>;
+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+	remote-endpoint = <&usb_1_qmpphy_dp_in>;
 };
 
 &mdss0_dsi0 {
@@ -811,8 +829,8 @@
 
 			vreg_l3q: ldo3 {
 				regulator-name = "vreg_l3q";
-				regulator-min-microvolt = <2800000>;
-				regulator-max-microvolt = <2800000>;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
 			};
 
 			vreg_l4q: ldo4 {
@@ -844,6 +862,7 @@
 
 &spi22 {
 	status = "okay";
+
 	pinctrl-0 = <&spi22_default>;
 	pinctrl-names = "default";
 
@@ -883,8 +902,8 @@
 };
 
 &pcie2a_port0 {
-        reset-gpios = <&tlmm 143 GPIO_ACTIVE_LOW>;
-        wake-gpios = <&tlmm 145 GPIO_ACTIVE_LOW>;
+	reset-gpios = <&tlmm 143 GPIO_ACTIVE_LOW>;
+	wake-gpios = <&tlmm 145 GPIO_ACTIVE_LOW>;
 };
 
 &pcie4 {
@@ -899,8 +918,8 @@
 };
 
 &pcie4_port0 {
-        reset-gpios = <&tlmm 141 GPIO_ACTIVE_LOW>;
-        wake-gpios = <&tlmm 139 GPIO_ACTIVE_LOW>;
+	reset-gpios = <&tlmm 141 GPIO_ACTIVE_LOW>;
+	wake-gpios = <&tlmm 139 GPIO_ACTIVE_LOW>;
 
 	wifi@0 {
 		compatible = "pci17cb,1103";
@@ -1094,9 +1113,9 @@
 
 &remoteproc_slpi {
 	firmware-name = "qcom/sc8280xp/Ntmer/tw220/qcslpi8280.mbn";
+
 	status = "okay";
 };
-
 
 &sound {
 	compatible = "qcom,sc8280xp-sndcard";
@@ -1122,12 +1141,45 @@
 
 	va-dai-link {
 		link-name = "VA Capture";
+
 		cpu {
 			sound-dai = <&q6apmbedai VA_CODEC_DMA_TX_0>;
 		};
 
 		codec {
 			sound-dai = <&vamacro 0>;
+		};
+
+		platform {
+			sound-dai = <&q6apm>;
+		};
+	};
+
+	displayport-0-dai-link {
+		link-name = "DisplayPort0 Playback";
+
+		cpu {
+			sound-dai = <&q6apmbedai DISPLAY_PORT_RX_0>;
+		};
+
+		codec {
+			sound-dai = <&mdss_dp0>;
+		};
+
+		platform {
+			sound-dai = <&q6apm>;
+		};
+	};
+
+	displayport-1-dai-link {
+		link-name = "DisplayPort1 Playback";
+
+		cpu {
+			sound-dai = <&q6apmbedai DISPLAY_PORT_RX_1>;
+		};
+
+		codec {
+			sound-dai = <&mdss_dp1>;
 		};
 
 		platform {
@@ -1217,6 +1269,10 @@
 	status = "okay";
 };
 
+&usb_0_qmpphy_dp_in {
+	remote-endpoint = <&mdss0_dp0_out>;
+};
+
 &usb_0_qmpphy_out {
 	remote-endpoint = <&pmic_glink_con0_ss>;
 };
@@ -1249,6 +1305,10 @@
 	orientation-switch;
 
 	status = "okay";
+};
+
+&usb_1_qmpphy_dp_in {
+	remote-endpoint = <&mdss0_dp1_out>;
 };
 
 &usb_1_qmpphy_out {
@@ -1593,7 +1653,15 @@
 	};
 
 	usb0_sbu_default: usb0-sbu-state {
-			oe-n-pins {
+		control-pins {
+			pins = "gpio167";
+			function = "gpio";
+			bias-pull-up;
+			drive-strength = <2>;
+			output-high;
+		};
+
+		oe-n-pins {
 			pins = "gpio101";
 			function = "gpio";
 			bias-disable;
@@ -1610,7 +1678,15 @@
 	};
 
 	usb1_sbu_default: usb1-sbu-state {
-			oe-n-pins {
+		control-pins {
+			pins = "gpio50";
+			function = "gpio";
+			bias-pull-up;
+			drive-strength = <2>;
+			output-high;
+		};
+
+		oe-n-pins {
 			pins = "gpio48";
 			function = "gpio";
 			bias-disable;
