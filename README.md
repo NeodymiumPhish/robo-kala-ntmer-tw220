@@ -3,32 +3,29 @@
 This repo contains the efforts in supporting Linux on the Robo & Kala.
 
 ## Feature Support
-| Feature             | Status                                                    |
-|---------------------|-----------------------------------------------------------|
-| Audio               | works                                                     |
-| - Mic               | works                                                     |
-| - Speakers          | works                                                     |
-| Backlight           | does not work, see [display](#display)                    |
-| Bluetooth           | works [bluetooth](#bluetooth)                             |
-| Camera              | see [camera](#camera) for more details                    |
-| - ov13b10           | driver exists, but has no OF support                      |
-| - ov9234            | black and white version of OV9734                         |
-| - gc5035            | driver exists on mailig list                              |
-| Charge              | works                                                     |
-| Display             | does not work, see [display](#display)                    |
-| GPU                 | works                                                     |
-| Keyboard & Touchpad | connected over usb                                        |
-| Lid                 | works                                                     |
-| Pcie NVMe           | works                                                     |
-| Power & Volume keys | works                                                     |
-| Sensors             | not verified, slpi loads                                  |
-| Suspend             | works, but battery drains                                 |
-| Touchscreen         | works                                                     |
-| USB                 | works                                                     |
-| - DP Alt Mode       | does not work, see [altmode](#altmode)                    |
-| Video Acceleration  | not verified                                              |
-| Wi-Fi               | works                                                     |
-| EL2                 | secure boot?                                              |
+| Feature             | Status                                                       |
+|---------------------|----------------------------------------------------------------|
+| Audio               | works, No speaker protection                                 |
+| - Mic               | works                                                        |
+| - Speakers          | works                                                        |
+| Backlight           | works [display](#display)                                    |
+| Bluetooth           | works                                                        |
+| Camera              | in progress, see [camera](#Camera)                           |
+| Charge              | works                                                        |
+| Display             | works                                                        |
+| GPU                 | works                                                        |
+| Keyboard & Touchpad | connected over usb                                           |
+| Lid                 | works                                                        |
+| Pcie NVMe           | works                                                        |
+| Power & Volume keys | works                                                        |
+| Sensors             | works                                                        |
+| Suspend             | works, ~1% per 90 minutes, AOSD 20 minutes                   |
+| Touchscreen         | works                                                        |
+| USB                 | works                                                        |
+| - DP Alt Mode       | works							     |
+| Video Acceleration  | Iris (upstream status is in progress, same status as on x13s |
+| Wi-Fi               | works                                                        |
+| EL2                 | in progress                                                  |
 
 ## Secure boot
 Unfortunately the Robo & Kala is locked in secure boot. I haven't found a way to disable this.
@@ -46,59 +43,82 @@ To boot linux on the Robo & Kala two steps must be taken:
 7. reboot, enroll the MOK key.
 8. reboot, boot systemd-boot/linux.
 
-## Audio
-TODO
-
-## Internal Display
-TODO
+## Display
+See 'panel-sharp-n1-rm69380.c' for the panel driver. Driver needs cleaning.
+DSI configuration + init sequence has been substracted from panel.xml.
 
 ## Altmode
-
-The Robo & kala has 2 usb-c connectors, and 1 usb connector via pogo pins (keyboard & touchpad).
-See [acpi layout](./usb/acpi-layout) for the ACPI structure all usb devices. The layout difers from the X13s:
- - X13s has 2 ports on usb0 and usb1 connected under a RHUB, the Robo & Kala only one.
- - The Robo & kala has a usb4 router defined in the ACPI (UBF0) with 2 ports, which is missing om the X13s.
- - The PHYC method on usb0 and usb1 contains data, which is missing on the X13s.
-
-I don't know if these differences affect the working of the DP Altmode. When connecting an external display through usb-c the following is logged:
+Works. Usb mux requires a control pin driven high with bias-pull-up:
 ```
-[ 1363.960484] msm_dpu ae01000.display-controller: [drm:msm_dp_bridge_hpd_notify] type=10 link hpd_link_status=0x0, link_ready=0, status=2
-[ 1363.960511] msm_dpu ae01000.display-controller: [drm:msm_dp_hpd_unplug_handle] Before, type=10 sink_count=0, link_ready=0
-[ 1363.960625] msm_dpu ae01000.display-controller: [drm:msm_dp_bridge_hpd_notify] type=10 link hpd_link_status=0x0, link_ready=0, status=2
-[ 1363.960636] msm_dpu ae01000.display-controller: [drm:msm_dp_hpd_unplug_handle] Before, type=10 sink_count=0, link_ready=0
-[ 1363.960649] msm_dpu ae01000.display-controller: [drm:msm_dp_bridge_hpd_notify] type=10 link hpd_link_status=0x0, link_ready=0, status=2
-[ 1363.960657] msm_dpu ae01000.display-controller: [drm:msm_dp_hpd_unplug_handle] Before, type=10 sink_count=0, link_ready=0
-[ 1363.960676] msm_dpu ae01000.display-controller: [drm] Cannot find any crtc or sizes
-[ 1365.102416] msm_dpu ae01000.display-controller: [drm:msm_dp_bridge_hpd_notify] type=10 link hpd_link_status=0x0, link_ready=0, status=1
-[ 1365.102445] msm_dpu ae01000.display-controller: [drm:msm_dp_hpd_plug_handle] Before, type=10 sink_count=0, link_ready=0
-[ 1365.102684] msm_dpu ae01000.display-controller: [drm:msm_dp_pm_runtime_resume] type=10 core_init=0 phy_init=1
-[ 1365.102704] [drm:msm_dp_ctrl_core_clk_enable] enable core clocks 
-[ 1365.102718] [drm:msm_dp_ctrl_core_clk_enable] stream_clks:off link_clks:off core_clks:on
-[ 1365.103858] msm_dpu ae01000.display-controller: [drm:msm_dp_hpd_plug_handle] type=10 core_init=1 phy_init=1
-[ 1367.025573] usb 5-1: new high-speed USB device number 11 using xhci-hcd
-[ 1373.321042] msm_dpu ae01000.display-controller: [drm:drm_dp_dpcd_probe] dpu_dp_aux: 0x00102 AUX -> (ret=-110)
-[ 1373.321077] msm_dpu ae01000.display-controller: [drm:msm_dp_pm_runtime_suspend] type=10 core_init=1 phy_init=1
+control-pins {
+	pins = "gpio167/50";
+	function = "gpio";
+	bias-pull-up;
+	drive-strength = <2>;
+	output-high;
+};
 ```
-The following log statement
-```
-dpu_dp_aux: 0x00102 AUX -> (ret=-110)
-```
-is of particular interest. It seem's as if the mux does not want to switch. I have no idea yet on how to fix or debug this
 
 ## Camera
-TODO
+
+### Front
+The front camera uses a gc5035 sensor. Two drivers exist:
+ - https://lore.kernel.org/all/20200902224813.14283-4-tfiga@chromium.org/
+ - https://lore.kernel.org/all/20261009072733.39877-1-nicfio@gmail.com/
+
+Specifications:
+ - l3q: 1.8v -> iovdd
+ - l2q: 1.2v -> dvdd
+ - l5q: 2.8v -> avdd
+ - tlmm: reset => 15, pwdn => 67
+ - clk: mclk3, 24000000
+ - link-frequency: 438000000
+
+### IR
+The IR camera uses a ov9234 sensor. This is the black/white version of ov9734.
+The ov9734 is upstream but misses the following:
+ - OF support
+ - Missing mode for black/white
+ - Missing regulator/clk setup
+ - Assumes clk of 192000000
+Correct register/mode setup: https://github.com/carboniste-it/ipu6-ir-face/blob/main/dkms/ov9234.c
+
+Specifications
+ - l3q: 1.8v -> dovdd
+ - l6q: 2.8v -> avdd
+ - l2q: 1.2v -> dvdd
+ - tlmm: reset => 7
+ - clk: mclk4, 24000000
+ - link-frequency: 180000000
+
+### Back
+The back camera uses a ov13b10 sensor. Driver is upstream but misses the following:
+ - OF support
+ - Assumes clk of 192000000
+
+Specifications
+ - l1q: 1.2v -> dvdd
+ - l7q: 2.8v -> avdd
+ - l3q: 1.8v -> dovdd
+ - tlmm: reset => 59, pwdn => 42
+ - mclk2: 24,000,000
+ - link-frequency: 560000000
 
 ## Wifi & Bluetooth
-TODO
+Support is upstream in linux-firmware. Needed binaries:
+- ath11k/WCN6855/hw2.1/board-2.bin
+- ath11k/WCN6855/hw2.1/amss.bin
+- ath11k/WCN6855/hw2.1/m3.bin
+- qca/wcnhpbtfw21.tlv
+- qca/wcnhpnv21g.bin
+- qca/hpnv21g.bin
+- qcom/a660_gmu.bin
+- qcom/a660_sqe.fw
 
-## EL2
-Is possible. To verify, a patched sltest.efi is needed:
- - Hardcode tcblaunch.exe in test_main.c. See [patch](./el2/hardcode-tcblaunch-exe.patch) for the changes
- - Sign sltest.efi with same key as in [secure boot](#secure-boot)
- - Add an entry for sltest.efi in systemd-boot
- - See the green line appear
+mac-addresses for wifi & bluetooth need to be extracted from windows. Can be set in devicetree.
 
-Systemd boot currently [verifies](https://github.com/systemd/systemd/blob/v259-rc2/src/boot/drivers.c#L36), if image is of type EfiBootServicesCode or EfiRuntimeServicesCode.
-That is not the case, sinds under secure boot, drivers are signed. I haven't verified if removing this condition makes it load. Solution is maybe to use grub.
 
-## Other Issues
+## Secure Boot && EL2
+Loading drivers under secure boot is not possible. sltest.efi/slbounce.efi can't be loaded. A patched systemd is needed which contains slbounce.
+For loading adsp/cdsp/slpi from el2 there is qebspil. Qebspil has to be integrated into systemd to work.
+For mac-adresses there is dtbloader. This also needs to be integrated into systemd to work.
