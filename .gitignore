@@ -1,0 +1,12 @@
+# Ignore extracted proprietary firmware, keys, build artifacts, and disk images
+*.efi
+*.img
+*.img.xz
+*.mbn
+*.jsn
+MOK.key
+MOK.crt
+MOK.cer
+*.pwhash
+firmware/tw220/
+esp/
