@@ -1,0 +1,8 @@
+*.sh text eol=lf
+*.py text eol=lf
+*.patch text eol=lf
+*.config text eol=lf
+*.conf text eol=lf
+initramfs/initramfs-tools/modules text eol=lf
+initramfs/initramfs-tools/hooks/tw220-firmware text eol=lf
+*.ps1 text eol=crlf
