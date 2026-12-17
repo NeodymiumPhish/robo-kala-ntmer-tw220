@@ -2,7 +2,7 @@
 
 Out of the box on mainline `sc8280xp`, `s2idle` on the TW220 hangs/resets or fails to enter SoC deep sleep (`qcom_stats/aosd` and `cxsd` stay at `0`), draining ~`0.8`–`1.2 W` with the screen off.
 
-With the release patch series (`0026`, `0028`, `0030`, `0031`, `0036`–`0038`, `0040`, `0043`) and `CONFIG_HOTPLUG_PCI_PCIE=y` in [kernel/tw220.config](../kernel/tw220.config), the tablet enters full `AOSD` (`bi_tcxo` `xo.lvl` off, `DDR` self-refresh, `ADSP` asleep, `CX` at retention `hlvl 1`) out of the box with all USB wakeups enabled.
+With the release patch series (`0026`, `0028`, `0030`, `0031`, `0036`–`0038`, `0040`, `0043`–`0044`) and `CONFIG_HOTPLUG_PCI_PCIE=y` in [kernel/tw220.config](../kernel/tw220.config), the tablet enters full `AOSD` (`bi_tcxo` `xo.lvl` off, `DDR` self-refresh, `ADSP`/`CDSP`/`SLPI` asleep, `CX` at retention `hlvl 1`) out of the box with all USB wakeups enabled.
 
 ---
 
@@ -32,7 +32,8 @@ With the release patch series (`0026`, `0028`, `0030`, `0031`, `0036`–`0038`, 
   - 60 s `rtcwake -m freeze -s 60` right after boot (`K22rel-1`): `aosd` `0 -> 1` for **`60.73 s` continuous** (`1,165,981,696` ticks), `ddr` `0 -> 1` (`60.73 s`), `adsp` `+66.11 s`, woken by `pm8xxx_rtc_alarm` (IRQ 245) with zero `ss_phy_*`/`dp_hs_phy_*`/`dm_hs_phy_*` interrupts.
 - **Clean UKI cmdline without `clk_ignore_unused` / `pd_ignore_unused` (`s1-clean` UKI):**
   - Boots cleanly across two consecutive reboots with zero new kernel errors, `ae90000`/`ae98000` DP controllers and `aa00000.video-codec` (`qcom-iris`) autosuspended, and enters continuous `AOSD` on settled 20 s `rtcwake -m freeze -s 20` runs: **`20.38 s`** (`391,328,768` ticks, `ddr` `20.38 s`, `adsp` `22 -> 23`, `cxsd = 0`, zero `ss_phy_*` IRQs) on initial boot, and **`20.49 s`** (`393,439,232` ticks, `ddr` `20.49 s`, `adsp` `29 -> 30`, `cxsd = 0`, zero `ss_phy_*` IRQs) after a clean reboot.
-- **`SLPI` (`qcslpi8280.mbn`) warning:** Manually starting `remoteproc0` (`SLPI`) loads cleanly via sysfs, but without SSC userspace `SLPI` never enters sleep (`qcom_stats/slpi = 0`) and blocks `DDR` low-power (`DDR` only drops to `200 MHz`) and `AOSD` even after `echo stop > /sys/class/remoteproc/remoteproc0/state`, until a clean reboot where `SLPI` is not started. Keep `qcslpi8280.mbn` out of initramfs and `SLPI` offline unless SSC userspace is configured.
+- **`SLPI` (`qcslpi8280.mbn`) note:** Manually starting `remoteproc0` (`SLPI`) without SSC userspace blocks `DDR` low-power and `AOSD` even after stopping `remoteproc0`, until reboot. When configured with `hexagonrpc` + `libssc` + `iio-sensor-proxy` and [sensors/](../sensors/) (verified on `s2d` UKI with `tw220-cdsp.service` and sensors active), a settled cold-boot 20 s `rtcwake -m freeze -s 20` enters continuous `AOSD`: `aosd` `0 -> 2` (**`+20.89 s`**), `ddr` `0 -> 6` (`+20.91 s`), `adsp` `+26.25 s`, `cdsp` `+27.73 s`, `slpi` `+27.73 s`, `cxsd = 0`, `boot_id` unchanged.
+- **Cameras (`ov13b10`/`gc5035`) note:** After RAW capture ends, `titan_top_gdsc` and `ife_0..3_gdsc` power off (`off-0`) and `vreg_l1q..l3q`/`vreg_l5q..l7q` drop to enable count `0`, preserving `AOSD`.
 
 ---
 

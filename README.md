@@ -2,8 +2,8 @@
 
 Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio profiles, and hardware notes to run Linux on the **Robo & Kala / Ntmer TW220** (Snapdragon 8cx Gen 3 / `sc8280xp`) with internal display, Wi-Fi/Bluetooth, audio, touchscreen, and `AOSD` deep sleep (`s2idle`) on any ARM64 distribution.
 
-> **Warning — never install `qccdsp8280.mbn` (CDSP firmware):**
-> Remoteproc starts the Compute DSP automatically if `qccdsp8280.mbn` exists in `/lib/firmware` (or `/usr/lib/firmware`), which hangs/resets the TW220 via watchdog. [firmware/install-firmware.sh](./firmware/install-firmware.sh) skips and removes it automatically.
+> **Note — keep `qccdsp8280.mbn` and `qcslpi8280.mbn` out of the initramfs:**
+> Patch `0044` fixes Compute DSP (`CDSP`) boot by enabling `cx`/`mxc` proxy power domains (`sensors/tw220-cdsp.service` starts it once `/` is mounted). Only start `SLPI` (`qcslpi8280.mbn`) once SSC userspace ([sensors/](./sensors/) + Windows sensor config/registry/`socinfo`) is installed, otherwise `SLPI` blocks `AOSD` deep sleep.
 
 ## Feature Support
 
@@ -13,26 +13,27 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 | Backlight & Internal Display | Works | Bonded dual-DSI Raydium RM69380 Sharp N1 panel via native `msm` (`kernel/patches/0010`–`0012`, `0020`–`0022`, `0024`; upstream refactor in [display/panel-sharp-n1-rm69380.c](./display/panel-sharp-n1-rm69380.c)) |
 | Battery / USB-C Charging | Works | `qcom_battmgr` + `pmic_glink` via ADSP (`qcadsp8280.mbn` + `*.jsn`) |
 | Bluetooth | Works | WCN6855 over QCA UART (`988000.serial`); deterministic init with Wi-Fi rail fix (`0035`) |
+| Compute DSP (`CDSP`) | Works | `qccdsp8280.mbn` + `cdspr.jsn` via patch `0044` (`cx`/`mxc` proxy PDs) and [sensors/tw220-cdsp.service](./sensors/tw220-cdsp.service); exposes `/dev/fastrpc-cdsp*` and sleeps across `AOSD` |
 | GPU (Adreno + GMU) | Works | Loads GMU v3.1.10 cleanly with `qcdxkmsuc8280.mbn` + minimal `adreno-gmu` driver (`0038`) |
 | Keyboard & Touchpad | Works | `KB051` magnetic cover over pogo-pin USB (`usb1`) |
 | Lid / Power & Volume Keys | Works | Supported out of the box |
 | PCIe NVMe | Works | Supported out of the box |
-| Suspend (`s2idle` / `AOSD`) | Works | Clean `AOSD` sleep (`60.73 s` continuous on `rtcwake -m freeze -s 60`; ~`0.108 W` measured in a 30-min unplugged battery soak); see [docs/suspend.md](./docs/suspend.md) |
+| Suspend (`s2idle` / `AOSD`) | Works | Clean `AOSD` sleep (`60.73 s` continuous on `rtcwake -m freeze -s 60`; ~`0.108 W` measured in a 30-min unplugged battery soak; verified at cold boot with `CDSP` + `SLPI`/SSC running); see [docs/suspend.md](./docs/suspend.md) |
 | Touchscreen | Works | Goodix GT9916 over SPI + GPI DMA (`0023`) |
 | USB & Type-C | Works | USB PHYs + UCSI `pmic_glink`; PHY clocks gate cleanly across suspend (`0037`) |
 | - USB-C DP Alt Mode | Works | Patches `0041`–`0043` ([devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) backports: `mode-switch;` on `usb_0_qmpphy`/`usb_1_qmpphy`, `gpio167`/`gpio50` mux `control-pins`, 4-lane `link-frequencies`, DP audio DAI links in `0042`, and `dp_display` runtime-PM refcount balance in `0043`); verified live at `2560x1440@60` HBR3 on `card1-DP-2` alongside internal `DSI-1` with clean `AOSD` sleep preserved |
 | Wi-Fi | Works | WCN6855 (`ath11k_pci`); patch `0042` sets `qcom,calibration-variant = "NTM_TW220"` matching upstream `linux-firmware` out of the box, with deterministic boot (`0035` + `pwrseq_qcom_wcn`/`pci_pwrctrl_pwrseq` in initramfs) |
 | Video Acceleration (`iris`) | Works | `VIDEO_QCOM_IRIS=m` + `qcvss8280.mbn` exposes `/dev/video0` (`Iris Decoder`: H.264/HEVC/VP9) and `/dev/video1` (`Iris Encoder`: H.264/HEVC); verified live with `ffmpeg -c:v vp9_v4l2m2m` (`22.5x` 720p decode), clean autosuspend (`aa00000.video-codec`), and `AOSD` preserved |
-| Sensors (`SLPI`) | Partial | `qcslpi8280.mbn` boots cleanly via sysfs, but starting `SLPI` without SSC userspace (`hexagonrpcd` + `libssc` + sensor registry) blocks `DDR` low-power and `AOSD` sleep (even after stopping `remoteproc0`, until reboot); keep `qcslpi8280.mbn` out of the initramfs and `SLPI` unstarted until SSC userspace is configured |
-| Cameras (`gc5035`/`ov9234`/`ov13b10`) | In progress | Needs CAMSS/CCI DT description plus OF/out-of-tree sensor drivers ([Camera specs](#camera); `aeob/` has Windows sensor configs) |
-| EL2 / Hypervisor | In progress | See [Secure Boot & EL2 notes](#secure-boot--el2) |
+| Sensors (`SLPI` / Auto-rotate) | Works | `qcslpi8280.mbn` + `hexagonrpc` + `libssc` + `iio-sensor-proxy` + [sensors/](./sensors/) (`81-tw220-iio-sensor-proxy.rules` with `ACCEL_MOUNT_MATRIX`) + Windows `sensors/config`/`registry`/`socinfo`; exposes accelerometer (`normal`/`tilted-up`), ambient light, and compass with cold-boot `AOSD` preserved |
+| Cameras (`ov13b10`/`gc5035`) | Works | Rear `ov13b10` (`4208x3120`, `CSIPHY2`) and front `gc5035` (`2592x1944`, `CSIPHY3`) capture live RAW `SGRBG10_1X10` frames cleanly with full GDSC/LDO power-down (`0045`–`0048`). IR `ov9234` deferred (`CAMP_PCFG_QRD` `0x03318110` uses combo/split `CSIPHY3`) |
+| EL2 / Hypervisor | Deferred | See [Secure Boot & EL2 notes](#secure-boot--el2) for verified blockers (`tcblaunch.exe` `10.0.26100.9818`, `SecureBoot enabled`, `/efi` `20M` free, QHEE/PAS remoteproc impact) |
 
 ## Bring Your Own Distro Quick Start
 
 1. **Windows prep & firmware extraction:** Back up BitLocker/Secure Boot keys, ensure `Microsoft UEFI CA 2023` is in `db`, and run [firmware/collect-tw220-firmware.ps1](./firmware/collect-tw220-firmware.ps1) in an elevated PowerShell on the tablet. See [docs/secure-boot.md](./docs/secure-boot.md).
-2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 23-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
-3. **Install firmware, Wi-Fi `board-2.bin`, and ALSA UCM2 into your distro rootfs:**
-   - Install vendor DSP/GPU/video firmware via `sudo bash firmware/install-firmware.sh <extracted-fw-dir> [rootfs]` (never copies `qccdsp8280.mbn`; keep `qcslpi8280.mbn` unstarted / out of initramfs until SSC userspace is set up).
+2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 28-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
+3. **Install firmware, Wi-Fi `board-2.bin`, ALSA UCM2, and optional SSC sensors into your distro rootfs:**
+   - Install vendor DSP/GPU/video firmware via `sudo bash firmware/install-firmware.sh <extracted-fw-dir> [rootfs]` (keep `qccdsp8280.mbn` and `qcslpi8280.mbn` out of initramfs, and keep `SLPI` unstarted unless SSC userspace is configured).
    - Install your distro's `linux-firmware` / Qualcomm `WCN6855` package (patch `0042` sets `qcom,calibration-variant = "NTM_TW220"` matching upstream `linux-firmware` out of the box; see [docs/install-guide.md](./docs/install-guide.md#3c-wi-fi-board-2bin-wcn6855) for older distros).
    - Ensure the Lenovo X13s AudioReach topology is present from `linux-firmware` / `kernel-firmware-qcom`, then run `sudo bash alsa-ucm-conf/install-ucm.sh [rootfs]`.
 4. **Configure a slim initramfs:** Use the matching template in [initramfs/](./initramfs/) (`dracut`, `mkinitcpio`, or `initramfs-tools`) so the signed UKI stays within the ~256 MB internal ESP.
@@ -68,43 +69,37 @@ control-pins {
 
 ## Camera
 
-### Front
-The front camera uses a `gc5035` sensor. Two drivers exist:
-- https://lore.kernel.org/all/20200902224813.14283-4-tfiga@chromium.org/
-- https://lore.kernel.org/all/20261009072733.39877-1-nicfio@gmail.com/
+Enabled by kernel patches `0045`–`0048` and `CONFIG_SC_CAMCC_8280XP=m`, `CONFIG_VIDEO_QCOM_CAMSS=m`, `CONFIG_I2C_QCOM_CCI=m`, `CONFIG_VIDEO_OV13B10=m`, `CONFIG_VIDEO_OV9734=m`, `CONFIG_VIDEO_GC5035=m` in [kernel/tw220.config](./kernel/tw220.config):
+- `0045`: fixes a mainline `i2c-qcom-cci` NULL-pointer dereference by initializing `irq_complete` for all masters.
+- `0046`: adds OF/DT support, power sequencing, `19.2 MHz` XVCLK handling for `ov13b10`, and `ov9234` mono support for `ov9734`.
+- `0047`: adds OF-native `gc5035` driver (`drivers/media/i2c/gc5035.c`).
+- `0048`: fixes PM8008 `vreg_l3q` (`1.8 V`) / `vreg_l5q` (`2.8 V`) rails and wires `&camss`, rear `ov13b10`, and front `gc5035`. Note that `v4l2-ctl`/`media-ctl` pipeline links must use `SGRBG10_1X10` (`pgAA`) across every pad.
 
-Specifications:
-- `l3q`: 1.8V -> `iovdd`
+### Front (Works — `gc5035`)
+The front camera uses a `gc5035` sensor on `cci2_i2c1` (`0x37`) routed to `CSIPHY3` (`2592x1944` `SGRBG10_1X10`/`pgAA` RAW capture verified live alongside privacy LED `flash_camf`).
+- `l3q`: 1.8V -> `dovdd`
 - `l2q`: 1.2V -> `dvdd`
 - `l5q`: 2.8V -> `avdd`
 - `tlmm`: `reset => 15`, `pwdn => 67`
 - `clk`: `mclk3`, `24000000`
 - `link-frequency`: `438000000`
 
-### IR
-The IR camera uses an `ov9234` sensor (monochrome version of `ov9734`). The upstream `ov9734` driver misses:
-- OF support
-- Monochrome mode
-- Regulator/clk setup
-- Assumes `192000000` clk (see https://github.com/carboniste-it/ipu6-ir-face/blob/main/dkms/ov9234.c)
-
-Specifications:
+### IR (Deferred — `ov9234`)
+The IR camera uses an `ov9234` sensor on `cci0_i2c1` (`0x36`, probes as `0x9734`). Patch `0046` adds OF/mono/regulator/clock support, while `0048` leaves `&cci0`, `camera@36`, and `camss` `port@1` disabled: Windows `CAMP_PCFG_QRD` (`0x03318110`) routes `ov9234` to the split/combo upper half of `CSIPHY3`, which mainline `camss-csiphy-3ph-1-0` does not yet support for `sc8280xp` (`csiphy1` and `csiphy2` returned 0 B).
 - `l3q`: 1.8V -> `dovdd`
 - `l6q`: 2.8V -> `avdd`
 - `l2q`: 1.2V -> `dvdd`
 - `tlmm`: `reset => 7`
-- `clk`: `mclk4`, `24000000`
+- `clk`: `mclk4`, `19200000`
 - `link-frequency`: `180000000`
 
-### Back
-The back camera uses an `ov13b10` sensor. The upstream driver misses OF support and assumes `192000000` clk.
-
-Specifications:
+### Back (Works — `ov13b10`)
+The back camera uses an `ov13b10` sensor on `cci1_i2c0` (`0x36`) routed to `CSIPHY2` (`4208x3120` `SGRBG10_1X10`/`pgAA` RAW capture verified live alongside privacy LED `flash_camr`).
 - `l1q`: 1.2V -> `dvdd`
 - `l7q`: 2.8V -> `avdd`
 - `l3q`: 1.8V -> `dovdd`
-- `tlmm`: `reset => 59`, `pwdn => 42`
-- `mclk2`: `24000000`
+- `tlmm`: `reset => 59`, `pwdn => 66`
+- `mclk2`: `19200000`
 - `link-frequency`: `560000000`
 
 ## Wifi & Bluetooth
@@ -123,6 +118,9 @@ MAC addresses for Wi-Fi and Bluetooth can be extracted from Windows and set in t
 
 ## Secure Boot & EL2
 
-Loading unsigned drivers under Secure Boot is not possible (`sltest.efi`/`slbounce.efi` cannot be loaded directly without signing with your MOK via [boot/make-mok.sh](./boot/make-mok.sh) or integrating `slbounce` into `systemd`).
-- Loading `adsp`/`cdsp`/`slpi` from EL2 uses `qebspil` (needs `systemd` integration).
+EL2 / KVM via `slbounce` is currently **deferred** due to verified blockers on this unit:
+- `SecureBoot enabled` with no firmware UI toggle; `systemd-boot` loads EFI drivers via UEFI `LoadImage` (enforcing UEFI `db`, not shim MOK).
+- Tight internal `/efi` space (`~20 MB` free alongside both Linux UKIs).
+- Extracted Windows 11 24H2 `tcblaunch.exe` (`10.0.26100.9818`) falls in the build range `slbounce` warns removed the early transition-back path.
+- Booting into EL2 tears down QHEE, affecting PAS remoteprocs (`adsp`, `cdsp`, `slpi`, `qcom-iris`) unless pre-booted via `qebspil`.
 - Device-specific MAC addresses use `dtbloader` (needs `systemd` integration).

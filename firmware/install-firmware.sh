@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install Qualcomm firmware extracted by collect-tw220-firmware.ps1 into a Linux rootfs.
-# Explicitly excludes qccdsp8280.mbn (starting CDSP hangs/resets the TW220).
+# Includes qccdsp8280.mbn + cdspr.jsn (fixed by kernel patch 0044 enabling cx/mxc proxy PDs).
+# Keep qccdsp8280.mbn and qcslpi8280.mbn out of the initramfs, and keep SLPI unstarted unless
+# SSC userspace (hexagonrpcd + libssc + sensor registry) is configured (otherwise SLPI blocks AOSD).
 # Usage: sudo bash firmware/install-firmware.sh <extracted-fw-dir> [rootfs]
 set -euo pipefail
 
@@ -30,16 +32,9 @@ installed=0
 for f in "$SRC"/*.mbn "$SRC"/*.jsn; do
 	[ -e "$f" ] || continue
 	base=$(basename "$f")
-	case "$base" in
-		qccdsp8280.mbn)
-			echo "skip  $base (starting CDSP triggers a watchdog reset on TW220)"
-			continue
-			;;
-	esac
 	install -m644 "$f" "$DST/$base"
 	echo "ok    $DST/$base"
 	installed=$((installed + 1))
 done
 
-rm -f "$DST/qccdsp8280.mbn"
 [ "$installed" -gt 0 ] || { echo "ERROR: no .mbn or .jsn files found in $SRC" >&2; exit 1; }

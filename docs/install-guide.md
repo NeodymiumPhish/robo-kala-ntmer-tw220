@@ -41,11 +41,13 @@ Copy `./tw220-linux/out/modules/lib/modules/<kver>` into `<rootfs>/usr/lib/modul
 
 Prevent your distro package manager from replacing `<rootfs>/EFI/Linux` or installing an unsigned/unpatched kernel (e.g. `zypper al kernel-default` on openSUSE, `IgnorePkg = linux-aarch64` on Arch, `apt-mark hold` on Debian/Ubuntu).
 
-### 3b. Install Qualcomm device firmware (NEVER install `qccdsp8280.mbn`)
+### 3b. Install Qualcomm device firmware & enable CDSP (`0044`)
 ```bash
 sudo bash firmware/install-firmware.sh /path/to/tw220-fw [rootfs]
+sudo install -Dm644 sensors/tw220-cdsp.service /etc/systemd/system/tw220-cdsp.service
+sudo systemctl enable --now tw220-cdsp.service
 ```
-> **Warning:** `qccdsp8280.mbn` is intentionally skipped and deleted by `install-firmware.sh`. If present, remoteproc boots the CDSP automatically and triggers a watchdog hang/reset.
+> **Note:** Patch `0044` fixes `CDSP` boot (`cx`/`mxc` proxy PDs). Still keep both `qccdsp8280.mbn` and `qcslpi8280.mbn` **out** of the initramfs, and do **not** start `SLPI` until step 3e below is configured.
 
 ### 3c. Wi-Fi `board-2.bin` (`WCN6855`)
 1. Recent upstream `linux-firmware` (Dec 2026+) includes `NTM_TW220` in `ath11k/WCN6855/hw2.1/board-2.bin` (matching upstream [../devicetree/sc8280xp-ntmer-tw220.dts](../devicetree/sc8280xp-ntmer-tw220.dts)).
@@ -60,6 +62,29 @@ sudo bash alsa-ucm-conf/install-ucm.sh [rootfs]
 ```
 
 This avoids version-pinned card names (`NtmerCorporation-TW220-NTM_N1_*`), caps speaker amplifier gains safely (`SpkrLeft/Right PA Volume 17`, `WSA_RX0/1 Digital Volume 81`), and exposes USB-C DisplayPort/HDMI audio (`HDMI0` = `MultiMedia5`/`DP0 Jack`, `HDMI1` = `MultiMedia6`/`DP1 Jack`, enabled by patch `0042`) reusing the stock X13s AudioReach topology.
+
+### 3e. Sensors & Auto-Rotate (`SLPI` + `hexagonrpcd` + `libssc` + `iio-sensor-proxy`)
+With `qcslpi8280.mbn` in `/usr/lib/firmware/qcom/sc8280xp/Ntmer/tw220/`, stage the Windows sensor artifacts under `/usr/share/qcom/sc8280xp/Ntmer/tw220/`:
+- `sensors/config/*.json` (26 JSONs from Windows DriverStore `qcsensors` package)
+- `sensors/registry/*` (live Windows sensor registry files)
+- LF-normalized `sensors/sns_reg.conf`
+- 6 LF-normalized `socinfo/*` files (`hw_platform=QRD`, `soc_id=449`, `platform_subtype=Unknown`, `platform_subtype_id=0`, `platform_version=65536`, `revision=3.1`)
+
+Build/install `hexagonrpc`, `libssc`, and `iio-sensor-proxy` (with SSC support enabled), then install the verified systemd units and udev rule from [../sensors/](../sensors/):
+
+```bash
+sudo install -Dm644 sensors/tw220-slpi.service /etc/systemd/system/tw220-slpi.service
+sudo install -Dm644 sensors/hexagonrpcd-sdsp.service /etc/systemd/system/hexagonrpcd-sdsp.service
+sudo install -Dm644 sensors/iio-sensor-proxy-ssc.conf /etc/systemd/system/iio-sensor-proxy.service.d/10-local-ssc.conf
+sudo install -Dm644 sensors/81-tw220-iio-sensor-proxy.rules /etc/udev/rules.d/81-tw220-iio-sensor-proxy.rules
+sudo systemctl daemon-reload
+sudo systemctl enable --now tw220-slpi.service hexagonrpcd-sdsp.service
+```
+
+Note that `hexagonrpcd` rejects `SLPI`'s initial read-only registry write probes (`temp.json`, `sns_reg_version`), so `SLPI` takes ~48 s at boot to complete its handshake before accelerometer (`normal`/`tilted-up`), ambient light, and compass sensors appear; `AOSD` deep sleep remains intact once running.
+
+### 3f. Cameras (`ov13b10` & `gc5035`)
+Patches `0045`–`0048` and [../kernel/tw220.config](../kernel/tw220.config) enable `qcom-camss`, `i2c-qcom-cci`, rear `ov13b10` (`CSIPHY2`, `4208x3120`), and front `gc5035` (`CSIPHY3`, `2592x1944`). Raw `media-ctl`/`v4l2-ctl` pipeline links must use `SGRBG10_1X10` (FourCC `pgAA`) across every pad.
 
 ---
 
