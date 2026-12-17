@@ -9,7 +9,7 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 
 | Feature | Status | Notes |
 |---|---|---|
-| Audio (Speakers, Mic & DP/HDMI) | Works | Dual WSA8830 amps (`MultiMedia2`), VA DMICs (`MultiMedia4`), and DisplayPort/HDMI audio (`MultiMedia5`/`6`, `DP0`/`DP1 Jack`) via patch `0042` + stock X13s topology and [alsa-ucm-conf/install-ucm.sh](./alsa-ucm-conf/install-ucm.sh) |
+| Audio (Speakers, Mic & DP/HDMI) | Works | Dual WSA8830 amps (`MultiMedia2`), VA DMICs (`MultiMedia4`), and DisplayPort/HDMI audio (`MultiMedia5`/`6`, `DP0`/`DP1 Jack`) enabled in `SectionVerb` (`DISPLAY_PORT_RX_0/1 Audio Mixer MultiMedia5/6 = 1`) via patch `0042`, stock X13s topology, and [alsa-ucm-conf/install-ucm.sh](./alsa-ucm-conf/install-ucm.sh) |
 | Backlight & Internal Display | Works | Bonded dual-DSI Raydium RM69380 Sharp N1 panel via native `msm` (`kernel/patches/0010`–`0012`, `0020`–`0022`, `0024`; upstream refactor in [display/panel-sharp-n1-rm69380.c](./display/panel-sharp-n1-rm69380.c)) |
 | Battery / USB-C Charging | Works | `qcom_battmgr` + `pmic_glink` via ADSP (`qcadsp8280.mbn` + `*.jsn`) |
 | Bluetooth | Works | WCN6855 over QCA UART (`988000.serial`); deterministic init with Wi-Fi rail fix (`0035`) |
@@ -25,13 +25,13 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 | Wi-Fi | Works | WCN6855 (`ath11k_pci`); patch `0042` sets `qcom,calibration-variant = "NTM_TW220"` matching upstream `linux-firmware` out of the box, with deterministic boot (`0035` + `pwrseq_qcom_wcn`/`pci_pwrctrl_pwrseq` in initramfs) |
 | Video Acceleration (`iris`) | Works | `VIDEO_QCOM_IRIS=m` + `qcvss8280.mbn` exposes `/dev/video0` (`Iris Decoder`: H.264/HEVC/VP9) and `/dev/video1` (`Iris Encoder`: H.264/HEVC); verified live with `ffmpeg -c:v vp9_v4l2m2m` (`22.5x` 720p decode), clean autosuspend (`aa00000.video-codec`), and `AOSD` preserved |
 | Sensors (`SLPI` / Auto-rotate) | Works | `qcslpi8280.mbn` + `hexagonrpc` + `libssc` + `iio-sensor-proxy` + [sensors/](./sensors/) (`81-tw220-iio-sensor-proxy.rules` with `ACCEL_MOUNT_MATRIX`) + Windows `sensors/config`/`registry`/`socinfo`; exposes accelerometer (`normal`/`tilted-up`), ambient light, and compass with cold-boot `AOSD` preserved |
-| Cameras (`ov13b10`/`gc5035`) | Works | Rear `ov13b10` (`4208x3120`, `CSIPHY2`) and front `gc5035` (`2592x1944`, `CSIPHY3`) capture live RAW `SGRBG10_1X10` frames cleanly with full GDSC/LDO power-down (`0045`–`0048`). IR `ov9234` deferred (`CAMP_PCFG_QRD` `0x03318110` uses combo/split `CSIPHY3`) |
+| Cameras (`ov13b10`/`gc5035`/`ov9234` + IR LED) | Works | Rear `ov13b10` (`4208x3120`, `CSIPHY2`), front `gc5035` (`2592x1944`, `CSIPHY3` lower half), and front IR `ov9234` (`1296x734`, `CSIPHY3` combo upper half, `Y10`->`Y16` RDI unpack for `libcamera`/`omaface`) + paired PM8350C IR flood LED (`ov9234-ir` trigger) (`0045`–`0051`) |
 | EL2 / Hypervisor | Deferred | See [Secure Boot & EL2 notes](#secure-boot--el2) for verified blockers (`tcblaunch.exe` `10.0.26100.9818`, `SecureBoot enabled`, `/efi` `20M` free, QHEE/PAS remoteproc impact) |
 
 ## Bring Your Own Distro Quick Start
 
 1. **Windows prep & firmware extraction:** Back up BitLocker/Secure Boot keys, ensure `Microsoft UEFI CA 2023` is in `db`, and run [firmware/collect-tw220-firmware.ps1](./firmware/collect-tw220-firmware.ps1) in an elevated PowerShell on the tablet. See [docs/secure-boot.md](./docs/secure-boot.md).
-2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 28-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
+2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 31-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
 3. **Install firmware, Wi-Fi `board-2.bin`, ALSA UCM2, and optional SSC sensors into your distro rootfs:**
    - Install vendor DSP/GPU/video firmware via `sudo bash firmware/install-firmware.sh <extracted-fw-dir> [rootfs]` (keep `qccdsp8280.mbn` and `qcslpi8280.mbn` out of initramfs, and keep `SLPI` unstarted unless SSC userspace is configured).
    - Install your distro's `linux-firmware` / Qualcomm `WCN6855` package (patch `0042` sets `qcom,calibration-variant = "NTM_TW220"` matching upstream `linux-firmware` out of the box; see [docs/install-guide.md](./docs/install-guide.md#3c-wi-fi-board-2bin-wcn6855) for older distros).
@@ -69,14 +69,17 @@ control-pins {
 
 ## Camera
 
-Enabled by kernel patches `0045`–`0048` and `CONFIG_SC_CAMCC_8280XP=m`, `CONFIG_VIDEO_QCOM_CAMSS=m`, `CONFIG_I2C_QCOM_CCI=m`, `CONFIG_VIDEO_OV13B10=m`, `CONFIG_VIDEO_OV9734=m`, `CONFIG_VIDEO_GC5035=m` in [kernel/tw220.config](./kernel/tw220.config):
+Enabled by kernel patches `0045`–`0051` and `CONFIG_SC_CAMCC_8280XP=m`, `CONFIG_VIDEO_QCOM_CAMSS=m`, `CONFIG_I2C_QCOM_CCI=m`, `CONFIG_VIDEO_OV13B10=m`, `CONFIG_VIDEO_OV9734=m`, `CONFIG_VIDEO_GC5035=m`, `CONFIG_LEDS_CLASS_FLASH=m`, `CONFIG_LEDS_QCOM_FLASH=m`, `CONFIG_LEDS_TRIGGERS=y`, `CONFIG_DMABUF_HEAPS=y`, `CONFIG_DMABUF_HEAPS_SYSTEM=m` in [kernel/tw220.config](./kernel/tw220.config) (plus loading `system_heap` with `GROUP="video", MODE="0660"` on `/dev/dma_heap/system` for non-root `libcamera`):
 - `0045`: fixes a mainline `i2c-qcom-cci` NULL-pointer dereference by initializing `irq_complete` for all masters.
 - `0046`: adds OF/DT support, power sequencing, `19.2 MHz` XVCLK handling for `ov13b10`, and `ov9234` mono support for `ov9734`.
 - `0047`: adds OF-native `gc5035` driver (`drivers/media/i2c/gc5035.c`).
 - `0048`: fixes PM8008 `vreg_l3q` (`1.8 V`) / `vreg_l5q` (`2.8 V`) rails and wires `&camss`, rear `ov13b10`, and front `gc5035`. Note that `v4l2-ctl`/`media-ctl` pipeline links must use `SGRBG10_1X10` (`pgAA`) across every pad.
+- `0049`: adds `sc8280xp` combo `CSIPHY3` split support (`DL2` + `CLK1` on `DL3`), mutable `gc5035`/`ov9234` sensor links on `msm_csiphy3:0` with `csid_set_stream()` PHY/lane refresh, and `Y10_1X10` -> `Y16_1X16` (`V4L2_PIX_FMT_Y16`) MSB-aligned RDI unpack in `camss-csid-gen2`/`camss-vfe`.
+- `0050`: registers `"ov9234-ir"` LED trigger in `ov9734.c` when `mbus_code == MEDIA_BUS_FMT_Y10_1X10` (`LED_FULL` while streaming, `LED_OFF` on stop/power-off/remove).
+- `0051`: adds `pmc8280c_flash` (`qcom,pm8350c-flash-led`) in `sc8280xp-pmics.dtsi`, enables `&cci0` (`cci0_i2c1`) + `camera@36` (`ov9234` on `CSIPHY3` `endpoint@1` `clock-lanes = <6>; data-lanes = <2>;`, `180 MHz`), and enables the PM8350C IR flood LED on paired channels `<1>, <4>` (`350 mA` torch max, `700 mA` flash max, `linux,default-trigger = "ov9234-ir"`).
 
 ### Front (Works — `gc5035`)
-The front camera uses a `gc5035` sensor on `cci2_i2c1` (`0x37`) routed to `CSIPHY3` (`2592x1944` `SGRBG10_1X10`/`pgAA` RAW capture verified live alongside privacy LED `flash_camf`).
+The front camera uses a `gc5035` sensor on `cci2_i2c1` (`0x37`) routed to `CSIPHY3` lower half (`2592x1944` `SGRBG10_1X10`/`pgAA` RAW capture verified live alongside privacy LED `flash_camf`, and switches cleanly to/from `ov9234`).
 - `l3q`: 1.8V -> `dovdd`
 - `l2q`: 1.2V -> `dvdd`
 - `l5q`: 2.8V -> `avdd`
@@ -84,14 +87,15 @@ The front camera uses a `gc5035` sensor on `cci2_i2c1` (`0x37`) routed to `CSIPH
 - `clk`: `mclk3`, `24000000`
 - `link-frequency`: `438000000`
 
-### IR (Deferred — `ov9234`)
-The IR camera uses an `ov9234` sensor on `cci0_i2c1` (`0x36`, probes as `0x9734`). Patch `0046` adds OF/mono/regulator/clock support, while `0048` leaves `&cci0`, `camera@36`, and `camss` `port@1` disabled: Windows `CAMP_PCFG_QRD` (`0x03318110`) routes `ov9234` to the split/combo upper half of `CSIPHY3`, which mainline `camss-csiphy-3ph-1-0` does not yet support for `sc8280xp` (`csiphy1` and `csiphy2` returned 0 B).
+### IR (Works — `ov9234` + PM8350C IR flood LED)
+The IR camera uses a monochrome `ov9234` sensor on `cci0_i2c1` (`0x36`, chip ID `0x9734`, `1296x734`) routed to `CSIPHY3` combo upper half (`clock-lanes = <6>; data-lanes = <2>`), auto-unpacking `Y10_1X10` to `Y16` (`9,512,640` B per 5 frames, `low6_nz = 0`) and `Y10P` (`5,989,440` B) with automatic `ov9234-ir` illumination on PM8350C flash channels `<1>, <4>`. All 3 `libcamera` cameras enumerate under WirePlumber without `dma-buf provider` errors once `system_heap` is loaded with `video` group permissions.
 - `l3q`: 1.8V -> `dovdd`
 - `l6q`: 2.8V -> `avdd`
 - `l2q`: 1.2V -> `dvdd`
 - `tlmm`: `reset => 7`
 - `clk`: `mclk4`, `19200000`
 - `link-frequency`: `180000000`
+- `ir-flash`: `pmc8280c_flash` channels `<1>, <4>` (`trigger = "ov9234-ir"`)
 
 ### Back (Works — `ov13b10`)
 The back camera uses an `ov13b10` sensor on `cci1_i2c0` (`0x36`) routed to `CSIPHY2` (`4208x3120` `SGRBG10_1X10`/`pgAA` RAW capture verified live alongside privacy LED `flash_camr`).

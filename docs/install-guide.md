@@ -83,8 +83,15 @@ sudo systemctl enable --now tw220-slpi.service hexagonrpcd-sdsp.service
 
 Note that `hexagonrpcd` rejects `SLPI`'s initial read-only registry write probes (`temp.json`, `sns_reg_version`), so `SLPI` takes ~48 s at boot to complete its handshake before accelerometer (`normal`/`tilted-up`), ambient light, and compass sensors appear; `AOSD` deep sleep remains intact once running.
 
-### 3f. Cameras (`ov13b10` & `gc5035`)
-Patches `0045`–`0048` and [../kernel/tw220.config](../kernel/tw220.config) enable `qcom-camss`, `i2c-qcom-cci`, rear `ov13b10` (`CSIPHY2`, `4208x3120`), and front `gc5035` (`CSIPHY3`, `2592x1944`). Raw `media-ctl`/`v4l2-ctl` pipeline links must use `SGRBG10_1X10` (FourCC `pgAA`) across every pad.
+### 3f. Cameras (`ov13b10`, `gc5035`, `ov9234` IR + IR Flood LED)
+Patches `0045`–`0051` and [../kernel/tw220.config](../kernel/tw220.config) enable `qcom-camss`, `i2c-qcom-cci`, rear `ov13b10` (`CSIPHY2`, `4208x3120`), front `gc5035` (`CSIPHY3` lower half, `2592x1944`), and front IR `ov9234` (`cci0_i2c1` `0x36` -> `CSIPHY3` combo upper half, `1296x734`, auto-unpacking `Y10_1X10` to MSB-aligned `Y16` in `camss-csid-gen2` + `camss-vfe` for `libcamera`/`omaface`) along with the paired PM8350C IR flood LED (`led-sources = <1>, <4>`, automatic `ov9234-ir` trigger). Raw `media-ctl`/`v4l2-ctl` pipeline links must use `SGRBG10_1X10` (FourCC `pgAA`) for `ov13b10`/`gc5035` and `Y10_1X10` -> `Y16_1X16` (FourCC `'Y16 '`) for `ov9234`.
+
+For `libcamera` (`SimpleIsp` / WirePlumber) without root, ensure the `system_heap` module loads at boot and users in group `video` can access `/dev/dma_heap/system`:
+
+```bash
+echo system_heap | sudo tee /etc/modules-load.d/tw220-camera.conf
+echo 'SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="video", MODE="0660"' | sudo tee /etc/udev/rules.d/60-tw220-dma-heap.rules
+```
 
 ---
 
