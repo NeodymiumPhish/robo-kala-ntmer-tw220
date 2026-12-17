@@ -20,7 +20,7 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 | Suspend (`s2idle` / `AOSD`) | Works | Clean `AOSD` sleep (`60.73 s` continuous on `rtcwake -m freeze -s 60`; ~`0.108 W` measured in a 30-min unplugged battery soak); see [docs/suspend.md](./docs/suspend.md) |
 | Touchscreen | Works | Goodix GT9916 over SPI + GPI DMA (`0023`) |
 | USB & Type-C | Works | USB PHYs + UCSI `pmic_glink`; PHY clocks gate cleanly across suspend (`0037`) |
-| - USB-C DP Alt Mode | Patched (pending monitor test) | Patch `0041` backports upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) commit `7d79650` (`gpio167`/`gpio50` mux `control-pins` + 4-lane `link-frequencies`); live `/proc/device-tree` & `20.60 s` `AOSD` verified (physical DP monitor plug-in pending) |
+| - USB-C DP Alt Mode | Works | Patch `0041` backports upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) commits `4529922` & `7d79650` (`mode-switch;` on `usb_0_qmpphy`/`usb_1_qmpphy`, `gpio167`/`gpio50` mux `control-pins`, and 4-lane `link-frequencies`); verified live at `2560x1440@60` HBR3 on `card1-DP-2` alongside internal `DSI-1` with clean `AOSD` sleep preserved |
 | Wi-Fi | Works | WCN6855 (`ath11k_pci`); `board-2.bin` upstream in recent `linux-firmware` (`NTM_TW220`), deterministic boot (`0035` + `pwrseq_qcom_wcn`/`pci_pwrctrl_pwrseq` in initramfs) |
 | Video Acceleration (`iris`) | Unverified | `VIDEO_QCOM_IRIS=m` + DT node enabled; requires `qcvss8280.mbn` from Windows |
 | Sensors (`SLPI`) | Partial | `qcslpi8280.mbn` boots; needs userspace `hexagonrpcd` + `libssc` / `iio-sensor-proxy` config |
@@ -52,7 +52,9 @@ See [display/panel-sharp-n1-rm69380.c](./display/panel-sharp-n1-rm69380.c) for u
 
 ## Altmode
 
-In upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) (commit `7d79650`), USB-C DisplayPort Alt Mode requires driving each USB mux control pin high with `bias-pull-up` (`gpio167` for USB0, `gpio50` for USB1) and advertising all 4 DP lanes plus `link-frequencies` (`RBR`–`HBR3`):
+In upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts), USB-C DisplayPort Alt Mode requires:
+1. Adding `mode-switch;` on `&usb_0_qmpphy` and `&usb_1_qmpphy` (commit `4529922`) so `phy-qcom-qmp-combo` registers as a Type-C mode mux and switches out of 2-lane `USB3DP` mode (without it, 4-lane link training fails with `ret=-110` and wedges DPU with `vblank timeout`), and
+2. Driving each SBU mux `control-pins` high with `bias-pull-up` (`gpio167` for USB0, `gpio50` for USB1) plus advertising all 4 DP `data-lanes` and `RBR`–`HBR3` `link-frequencies` (commit `7d79650`):
 ```dts
 control-pins {
 	pins = "gpio167"; /* or "gpio50" on usb1_sbu_default */
@@ -62,7 +64,7 @@ control-pins {
 	output-high;
 };
 ```
-`kernel/patches/0041-arm64-dts-qcom-sc8280xp-ntmer-tw220-enable-dp-alt-mode.patch` backports those DT changes into the `v7.4-rc7` patch series (`gpio167`/`gpio50`, `data-lanes`, `link-frequencies` verified live in `/proc/device-tree` alongside `20.60 s` `AOSD` sleep; live external DP monitor test pending). Without `0041`, earlier tests logged `dpu_dp_aux: 0x00102 AUX -> (ret=-110)`.
+`kernel/patches/0041-arm64-dts-qcom-sc8280xp-ntmer-tw220-enable-dp-alt-mode.patch` backports both fixes into the `v7.4-rc7` patch series and was verified live on hardware (`2560x1440@60` HBR3 on `card1-DP-2` alongside internal `2560x1600@60` `DSI-1`, zero DP/DPU errors, and clean `20.49 s` / `21.34 s` `AOSD` deep sleep after unplug with zero `ss_phy_*` IRQs). Without `0041`, earlier tests logged `dpu_dp_aux: 0x00102 AUX -> (ret=-110)`.
 
 ## Camera
 
