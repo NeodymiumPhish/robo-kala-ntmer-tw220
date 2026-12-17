@@ -1,0 +1,65 @@
+From 3b405607507ccebd7e49b6bcde1a5c11ab5e5a7d Mon Sep 17 00:00:00 2001
+From: tw220 builder <builder@localhost>
+Date: Thu, 17 Dec 2026 13:07:15 -0500
+Subject: [PATCH] arm64: dts: qcom: sc8280xp-ntmer-tw220: enable USB-C DP Alt
+ Mode mux and 4-lane DP
+
+Backport USB-C DisplayPort Alt Mode fixes from upstream miasvanklei/robo-kala-ntmer-tw220 commit 7d79650 (control-pins gpio167/gpio50 on usb0_sbu_default/usb1_sbu_default plus 4 data-lanes and DP link-frequencies).
+---
+ .../boot/dts/qcom/sc8280xp-ntmer-tw220.dts    | 22 +++++++++++++++++--
+ 1 file changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dts b/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dts
+index 40430149b..f8da7e68b 100644
+--- a/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dts
++++ b/arch/arm64/boot/dts/qcom/sc8280xp-ntmer-tw220.dts
+@@ -711,7 +711,8 @@ &mdss0_dp0 {
+ };
+ 
+ &mdss0_dp0_out {
+-	data-lanes = <0 1>;
++	data-lanes = <0 1 2 3>;
++	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+ 	remote-endpoint = <&usb_0_qmpphy_dp_in>;
+ };
+ 
+@@ -720,7 +721,8 @@ &mdss0_dp1 {
+ };
+ 
+ &mdss0_dp1_out {
+-	data-lanes = <0 1>;
++	data-lanes = <0 1 2 3>;
++	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
+ 	remote-endpoint = <&usb_1_qmpphy_dp_in>;
+ };
+ 
+@@ -1539,6 +1541,14 @@ tx-pins {
+ 	};
+ 
+ 	usb0_sbu_default: usb0-sbu-state {
++		control-pins {
++			pins = "gpio167";
++			function = "gpio";
++			bias-pull-up;
++			drive-strength = <2>;
++			output-high;
++		};
++
+ 		oe-n-pins {
+ 			pins = "gpio101";
+ 			function = "gpio";
+@@ -1556,6 +1566,14 @@ sel-pins {
+ 	};
+ 
+ 	usb1_sbu_default: usb1-sbu-state {
++		control-pins {
++			pins = "gpio50";
++			function = "gpio";
++			bias-pull-up;
++			drive-strength = <2>;
++			output-high;
++		};
++
+ 		oe-n-pins {
+ 			pins = "gpio48";
+ 			function = "gpio";

@@ -20,7 +20,7 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 | Suspend (`s2idle` / `AOSD`) | Works | Clean `AOSD` sleep (`60.73 s` continuous on `rtcwake -m freeze -s 60`; ~`0.108 W` measured in a 30-min unplugged battery soak); see [docs/suspend.md](./docs/suspend.md) |
 | Touchscreen | Works | Goodix GT9916 over SPI + GPI DMA (`0023`) |
 | USB & Type-C | Works | USB PHYs + UCSI `pmic_glink`; PHY clocks gate cleanly across suspend (`0037`) |
-| - USB-C DP Alt Mode | Upstream / WIP | Working in upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) (commit `7d79650`, `gpio167/50` mux control pin + `NTM_TW220` DTS); not yet folded into the tested `v7.4-rc7` `kernel/patches/` series (`AUX -> ret=-110`) |
+| - USB-C DP Alt Mode | Patched (pending monitor test) | Patch `0041` backports upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) commit `7d79650` (`gpio167`/`gpio50` mux `control-pins` + 4-lane `link-frequencies`); live `/proc/device-tree` & `20.60 s` `AOSD` verified (physical DP monitor plug-in pending) |
 | Wi-Fi | Works | WCN6855 (`ath11k_pci`); `board-2.bin` upstream in recent `linux-firmware` (`NTM_TW220`), deterministic boot (`0035` + `pwrseq_qcom_wcn`/`pci_pwrctrl_pwrseq` in initramfs) |
 | Video Acceleration (`iris`) | Unverified | `VIDEO_QCOM_IRIS=m` + DT node enabled; requires `qcvss8280.mbn` from Windows |
 | Sensors (`SLPI`) | Partial | `qcslpi8280.mbn` boots; needs userspace `hexagonrpcd` + `libssc` / `iio-sensor-proxy` config |
@@ -30,7 +30,7 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 ## Bring Your Own Distro Quick Start
 
 1. **Windows prep & firmware extraction:** Back up BitLocker/Secure Boot keys, ensure `Microsoft UEFI CA 2023` is in `db`, and run [firmware/collect-tw220-firmware.ps1](./firmware/collect-tw220-firmware.ps1) in an elevated PowerShell on the tablet. See [docs/secure-boot.md](./docs/secure-boot.md).
-2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 20-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
+2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 21-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
 3. **Install firmware, Wi-Fi `board-2.bin`, and ALSA UCM2 into your distro rootfs:**
    - Install vendor DSP/GPU/video firmware via `sudo bash firmware/install-firmware.sh <extracted-fw-dir> [rootfs]` (never copies `qccdsp8280.mbn`).
    - Install your distro's `linux-firmware` / Qualcomm `WCN6855` package (see [docs/install-guide.md](./docs/install-guide.md#3c-wi-fi-board-2bin-wcn6855) for `NTM_TW220` vs `TW220` `calibration-variant` compatibility).
@@ -52,17 +52,17 @@ See [display/panel-sharp-n1-rm69380.c](./display/panel-sharp-n1-rm69380.c) for u
 
 ## Altmode
 
-In upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) (commit `7d79650`), USB-C DisplayPort Alt Mode requires driving the USB mux control pin high with `bias-pull-up`:
+In upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) (commit `7d79650`), USB-C DisplayPort Alt Mode requires driving each USB mux control pin high with `bias-pull-up` (`gpio167` for USB0, `gpio50` for USB1) and advertising all 4 DP lanes plus `link-frequencies` (`RBR`–`HBR3`):
 ```dts
 control-pins {
-	pins = "gpio167/50";
+	pins = "gpio167"; /* or "gpio50" on usb1_sbu_default */
 	function = "gpio";
 	bias-pull-up;
 	drive-strength = <2>;
 	output-high;
 };
 ```
-*(In the earlier tested `v7.4-rc7` patch series here without `7d79650`, external displays logged `dpu_dp_aux: 0x00102 AUX -> (ret=-110)`.)*
+`kernel/patches/0041-arm64-dts-qcom-sc8280xp-ntmer-tw220-enable-dp-alt-mode.patch` backports those DT changes into the `v7.4-rc7` patch series (`gpio167`/`gpio50`, `data-lanes`, `link-frequencies` verified live in `/proc/device-tree` alongside `20.60 s` `AOSD` sleep; live external DP monitor test pending). Without `0041`, earlier tests logged `dpu_dp_aux: 0x00102 AUX -> (ret=-110)`.
 
 ## Camera
 
