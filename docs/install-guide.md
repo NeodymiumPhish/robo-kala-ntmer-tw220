@@ -48,10 +48,9 @@ sudo bash firmware/install-firmware.sh /path/to/tw220-fw [rootfs]
 > **Warning:** `qccdsp8280.mbn` is intentionally skipped and deleted by `install-firmware.sh`. If present, remoteproc boots the CDSP automatically and triggers a watchdog hang/reset.
 
 ### 3c. Wi-Fi `board-2.bin` (`WCN6855`)
-1. Recent upstream `linux-firmware` (Dec 2026+) includes `TW220` (`NTM_TW220`) in `ath11k/WCN6855/hw2.1/board-2.bin` (matching upstream [../devicetree/sc8280xp-ntmer-tw220.dts](../devicetree/sc8280xp-ntmer-tw220.dts)).
-2. The tested `v7.4-rc7` patch `kernel/patches/0003-tw220-add-devicetree.patch` currently sets `qcom,calibration-variant = "TW220"`:
-   - **On recent `linux-firmware`:** either update `qcom,calibration-variant` to `"NTM_TW220"` in your DTS/patch, or
-   - **On older `linux-firmware`:** use `ath11k-bdencoder` to add a `variant=TW220` entry (`qmi-board-id=255`) aliasing `LE_X13S` in `<rootfs>/usr/lib/firmware/updates/ath11k/WCN6855/hw2.0/board-2.bin` (and symlink `hw2.1/board-2.bin` to `../hw2.0/board-2.bin` if your distro doesn't already).
+1. Recent upstream `linux-firmware` (Dec 2026+) includes `NTM_TW220` in `ath11k/WCN6855/hw2.1/board-2.bin` (matching upstream [../devicetree/sc8280xp-ntmer-tw220.dts](../devicetree/sc8280xp-ntmer-tw220.dts)).
+2. Patch `0042-arm64-dts-qcom-sc8280xp-ntmer-tw220-enable-dp-audio-and-ntm-wifi.patch` sets `qcom,calibration-variant = "NTM_TW220"` in the devicetree, so **recent upstream `linux-firmware` works out of the box** with zero manual `board-2.bin` patching.
+3. **On older `linux-firmware` lacking `NTM_TW220`:** use `ath11k-bdencoder` to add a `variant=NTM_TW220` entry (`qmi-board-id=255`) aliasing `LE_X13S` in `<rootfs>/usr/lib/firmware/updates/ath11k/WCN6855/hw2.0/board-2.bin` (and symlink `hw2.1/board-2.bin` to `../hw2.0/board-2.bin` if your distro doesn't already).
 
 ### 3d. Install distro firmware packages & TW220 ALSA UCM2
 Install your distro's `linux-firmware` / Qualcomm / `ath11k` / Bluetooth (`wcnhpbtfw21.tlv`, `wcnhpnv21g.bin`) / RTL8153 packages (plus `zram-generator`, `iio-sensor-proxy`, `alsa-utils` as desired), then install DMI-matched audio UCM2 + the X13s topology symlink:
@@ -60,7 +59,7 @@ Install your distro's `linux-firmware` / Qualcomm / `ath11k` / Bluetooth (`wcnhp
 sudo bash alsa-ucm-conf/install-ucm.sh [rootfs]
 ```
 
-This avoids version-pinned card names (`NtmerCorporation-TW220-NTM_N1_*`) and caps speaker amplifier gains safely (`SpkrLeft/Right PA Volume 17`, `WSA_RX0/1 Digital Volume 81`).
+This avoids version-pinned card names (`NtmerCorporation-TW220-NTM_N1_*`), caps speaker amplifier gains safely (`SpkrLeft/Right PA Volume 17`, `WSA_RX0/1 Digital Volume 81`), and exposes USB-C DisplayPort/HDMI audio (`HDMI0` = `MultiMedia5`/`DP0 Jack`, `HDMI1` = `MultiMedia6`/`DP1 Jack`, enabled by patch `0042`) reusing the stock X13s AudioReach topology.
 
 ---
 
@@ -73,7 +72,7 @@ Use the matching config under [../initramfs/](../initramfs/):
 - **`mkinitcpio` (Arch Linux ARM / Omarchy):** Copy `initramfs/mkinitcpio/tw220.conf` to `/etc/mkinitcpio.d/tw220.conf` and run `mkinitcpio -c /etc/mkinitcpio.d/tw220.conf -k <kver> -g /boot/initramfs-<kver>.img`.
 - **`initramfs-tools` (Debian / Ubuntu):** Append `initramfs/initramfs-tools/modules` to `/etc/initramfs-tools/modules`, install `initramfs/initramfs-tools/hooks/tw220-firmware` executable (`chmod +x`) to `/etc/initramfs-tools/hooks/`, set `MODULES=dep` and `COMPRESS=zstd` in `/etc/initramfs-tools/initramfs.conf`, and run `mkinitramfs -o /boot/initramfs-<kver>.img <kver>`.
 
-Verify that `qccdsp8280.mbn` is **not** inside your generated initramfs (`lsinitrd` / `lsinitcpio` / `lsinitramfs`).
+Verify that **neither** `qccdsp8280.mbn` (triggers a CDSP watchdog reset) **nor** `qcslpi8280.mbn` is inside your generated initramfs (`lsinitrd` / `lsinitcpio` / `lsinitramfs`). Starting `SLPI` (`qcslpi8280.mbn`) without SSC userspace (`hexagonrpcd` + `libssc` + sensor registry) blocks `DDR` low-power and `AOSD` deep sleep even after stopping `remoteproc0`, until a clean reboot; if your distro auto-loads `SLPI` after mounting `/`, keep `qcslpi8280.mbn` outside `/usr/lib/firmware/qcom/sc8280xp/Ntmer/tw220/` until SSC userspace is configured.
 
 ---
 

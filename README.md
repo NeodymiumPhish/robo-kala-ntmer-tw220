@@ -9,7 +9,7 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 
 | Feature | Status | Notes |
 |---|---|---|
-| Audio (Speakers + Mic) | Works | Dual WSA8830 amps (`MultiMedia2`) + VA DMICs (`MultiMedia4`) with stock X13s topology via [alsa-ucm-conf/install-ucm.sh](./alsa-ucm-conf/install-ucm.sh); upstream [audioreach-topology/SC8280XP-NTMER-TW220.m4](./audioreach-topology/SC8280XP-NTMER-TW220.m4) adds DP audio |
+| Audio (Speakers, Mic & DP/HDMI) | Works | Dual WSA8830 amps (`MultiMedia2`), VA DMICs (`MultiMedia4`), and DisplayPort/HDMI audio (`MultiMedia5`/`6`, `DP0`/`DP1 Jack`) via patch `0042` + stock X13s topology and [alsa-ucm-conf/install-ucm.sh](./alsa-ucm-conf/install-ucm.sh) |
 | Backlight & Internal Display | Works | Bonded dual-DSI Raydium RM69380 Sharp N1 panel via native `msm` (`kernel/patches/0010`–`0012`, `0020`–`0022`, `0024`; upstream refactor in [display/panel-sharp-n1-rm69380.c](./display/panel-sharp-n1-rm69380.c)) |
 | Battery / USB-C Charging | Works | `qcom_battmgr` + `pmic_glink` via ADSP (`qcadsp8280.mbn` + `*.jsn`) |
 | Bluetooth | Works | WCN6855 over QCA UART (`988000.serial`); deterministic init with Wi-Fi rail fix (`0035`) |
@@ -20,20 +20,20 @@ Kernel patches, config, firmware installers, Secure Boot UKI tooling, audio prof
 | Suspend (`s2idle` / `AOSD`) | Works | Clean `AOSD` sleep (`60.73 s` continuous on `rtcwake -m freeze -s 60`; ~`0.108 W` measured in a 30-min unplugged battery soak); see [docs/suspend.md](./docs/suspend.md) |
 | Touchscreen | Works | Goodix GT9916 over SPI + GPI DMA (`0023`) |
 | USB & Type-C | Works | USB PHYs + UCSI `pmic_glink`; PHY clocks gate cleanly across suspend (`0037`) |
-| - USB-C DP Alt Mode | Works | Patch `0041` backports upstream [devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) commits `4529922` & `7d79650` (`mode-switch;` on `usb_0_qmpphy`/`usb_1_qmpphy`, `gpio167`/`gpio50` mux `control-pins`, and 4-lane `link-frequencies`); verified live at `2560x1440@60` HBR3 on `card1-DP-2` alongside internal `DSI-1` with clean `AOSD` sleep preserved |
-| Wi-Fi | Works | WCN6855 (`ath11k_pci`); `board-2.bin` upstream in recent `linux-firmware` (`NTM_TW220`), deterministic boot (`0035` + `pwrseq_qcom_wcn`/`pci_pwrctrl_pwrseq` in initramfs) |
-| Video Acceleration (`iris`) | Unverified | `VIDEO_QCOM_IRIS=m` + DT node enabled; requires `qcvss8280.mbn` from Windows |
-| Sensors (`SLPI`) | Partial | `qcslpi8280.mbn` boots; needs userspace `hexagonrpcd` + `libssc` / `iio-sensor-proxy` config |
+| - USB-C DP Alt Mode | Works | Patches `0041`–`0043` ([devicetree/sc8280xp-ntmer-tw220.dts](./devicetree/sc8280xp-ntmer-tw220.dts) backports: `mode-switch;` on `usb_0_qmpphy`/`usb_1_qmpphy`, `gpio167`/`gpio50` mux `control-pins`, 4-lane `link-frequencies`, DP audio DAI links in `0042`, and `dp_display` runtime-PM refcount balance in `0043`); verified live at `2560x1440@60` HBR3 on `card1-DP-2` alongside internal `DSI-1` with clean `AOSD` sleep preserved |
+| Wi-Fi | Works | WCN6855 (`ath11k_pci`); patch `0042` sets `qcom,calibration-variant = "NTM_TW220"` matching upstream `linux-firmware` out of the box, with deterministic boot (`0035` + `pwrseq_qcom_wcn`/`pci_pwrctrl_pwrseq` in initramfs) |
+| Video Acceleration (`iris`) | Works | `VIDEO_QCOM_IRIS=m` + `qcvss8280.mbn` exposes `/dev/video0` (`Iris Decoder`: H.264/HEVC/VP9) and `/dev/video1` (`Iris Encoder`: H.264/HEVC); verified live with `ffmpeg -c:v vp9_v4l2m2m` (`22.5x` 720p decode), clean autosuspend (`aa00000.video-codec`), and `AOSD` preserved |
+| Sensors (`SLPI`) | Partial | `qcslpi8280.mbn` boots cleanly via sysfs, but starting `SLPI` without SSC userspace (`hexagonrpcd` + `libssc` + sensor registry) blocks `DDR` low-power and `AOSD` sleep (even after stopping `remoteproc0`, until reboot); keep `qcslpi8280.mbn` out of the initramfs and `SLPI` unstarted until SSC userspace is configured |
 | Cameras (`gc5035`/`ov9234`/`ov13b10`) | In progress | Needs CAMSS/CCI DT description plus OF/out-of-tree sensor drivers ([Camera specs](#camera); `aeob/` has Windows sensor configs) |
 | EL2 / Hypervisor | In progress | See [Secure Boot & EL2 notes](#secure-boot--el2) |
 
 ## Bring Your Own Distro Quick Start
 
 1. **Windows prep & firmware extraction:** Back up BitLocker/Secure Boot keys, ensure `Microsoft UEFI CA 2023` is in `db`, and run [firmware/collect-tw220-firmware.ps1](./firmware/collect-tw220-firmware.ps1) in an elevated PowerShell on the tablet. See [docs/secure-boot.md](./docs/secure-boot.md).
-2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 21-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
+2. **Build the kernel (on an `aarch64` host or cross-compile on `x86_64`):** Apply the 23-patch series onto Linux `v7.4-rc7` with [kernel/apply-patches.sh](./kernel/apply-patches.sh) and build `Image`, `sc8280xp-ntmer-tw220.dtb`, and modules with [kernel/build.sh](./kernel/build.sh).
 3. **Install firmware, Wi-Fi `board-2.bin`, and ALSA UCM2 into your distro rootfs:**
-   - Install vendor DSP/GPU/video firmware via `sudo bash firmware/install-firmware.sh <extracted-fw-dir> [rootfs]` (never copies `qccdsp8280.mbn`).
-   - Install your distro's `linux-firmware` / Qualcomm `WCN6855` package (see [docs/install-guide.md](./docs/install-guide.md#3c-wi-fi-board-2bin-wcn6855) for `NTM_TW220` vs `TW220` `calibration-variant` compatibility).
+   - Install vendor DSP/GPU/video firmware via `sudo bash firmware/install-firmware.sh <extracted-fw-dir> [rootfs]` (never copies `qccdsp8280.mbn`; keep `qcslpi8280.mbn` unstarted / out of initramfs until SSC userspace is set up).
+   - Install your distro's `linux-firmware` / Qualcomm `WCN6855` package (patch `0042` sets `qcom,calibration-variant = "NTM_TW220"` matching upstream `linux-firmware` out of the box; see [docs/install-guide.md](./docs/install-guide.md#3c-wi-fi-board-2bin-wcn6855) for older distros).
    - Ensure the Lenovo X13s AudioReach topology is present from `linux-firmware` / `kernel-firmware-qcom`, then run `sudo bash alsa-ucm-conf/install-ucm.sh [rootfs]`.
 4. **Configure a slim initramfs:** Use the matching template in [initramfs/](./initramfs/) (`dracut`, `mkinitcpio`, or `initramfs-tools`) so the signed UKI stays within the ~256 MB internal ESP.
 5. **Sign UKI & install bootloader onto the internal ESP:** Generate a MOK (`boot/make-mok.sh`), build/sign your UKI (`boot/make-uki.sh`), stage the single-signature shim + `systemd-boot` (`boot/make-esp.sh`), and install to the internal ESP (`boot/install-internal-esp.ps1`). Enroll `TW220-MOK.cer` once in MokManager on first boot.

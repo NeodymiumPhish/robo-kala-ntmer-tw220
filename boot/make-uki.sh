@@ -3,8 +3,9 @@
 # Usage: boot/make-uki.sh <kernel-out-dir> <initramfs> <output.efi> [extra cmdline...]
 #   <kernel-out-dir> is the out/ folder kernel/build.sh produces (Image + dtb).
 # Env: KEYDIR (default ~/.tw220-keys), STUB (auto-detected arm64 systemd EFI stub),
-#      ROOT (default PARTLABEL=tw220-linux), IGNORE_UNUSED, DEBUG_ARGS,
-#      OS_NAME (default Linux), OS_ID (default linux)
+#      ROOT (default PARTLABEL=tw220-linux),
+#      IGNORE_UNUSED (default empty; pass "clk_ignore_unused pd_ignore_unused" for early bring-up),
+#      DEBUG_ARGS, OS_NAME (default Linux), OS_ID (default linux)
 set -euo pipefail
 
 OUT=${1:?kernel out dir}
@@ -34,10 +35,13 @@ fi
 }
 
 # Boot cmdline defaults:
-#  clk_ignore_unused pd_ignore_unused - keep firmware panel clocks alive until msm probes
+#  IGNORE_UNUSED                      - empty by default; native msm + patch 0038 (adreno-gmu)
+#                                       boot and enter AOSD cleanly without clk_ignore_unused or
+#                                       pd_ignore_unused. Pass IGNORE_UNUSED="clk_ignore_unused
+#                                       pd_ignore_unused" only if needed for early efifb bring-up.
 #  arm64.nopauth efi=noruntime        - SC8280XP Qualcomm UEFI firmware quirks
 #  DEBUG_ARGS                         - empty by default; e.g. DEBUG_ARGS="drm.debug=0x1e log_buf_len=16M"
-IGNORE_UNUSED=${IGNORE_UNUSED-clk_ignore_unused pd_ignore_unused}
+IGNORE_UNUSED=${IGNORE_UNUSED-}
 DEBUG_ARGS=${DEBUG_ARGS-}
 CMDLINE="root=$ROOT rw rootwait console=tty0 $IGNORE_UNUSED arm64.nopauth efi=noruntime $DEBUG_ARGS $*"
 CMDLINE=$(echo $CMDLINE)
