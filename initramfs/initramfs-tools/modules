@@ -1,0 +1,27 @@
+# Debian / Ubuntu: append to /etc/initramfs-tools/modules
+# Recommend MODULES=dep in /etc/initramfs-tools/initramfs.conf (plus COMPRESS=zstd)
+# so the initramfs + signed UKI fits within the ~256 MB internal EFI partition.
+
+phy_qcom_snps_femto_v2
+phy_qcom_qmp_combo
+phy_qcom_qmp_usb
+phy_qcom_qmp_pcie
+onboard_usb_dev
+typec
+gpio_sbu_mux
+qrtr
+qrtr_smd
+qcom_glink_smem
+qcom_pdr_msg
+pdr_interface
+qcom_pd_mapper
+qcom_sysmon
+qcom_q6v5_pas
+pmic_glink
+pmic_glink_altmode
+ucsi_glink
+typec_ucsi
+qcom_battmgr
+nvme
+pwrseq_qcom_wcn
+pci_pwrctrl_pwrseq

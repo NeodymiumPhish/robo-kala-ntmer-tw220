@@ -1,0 +1,28 @@
+#!/bin/sh
+# Debian / Ubuntu: install executable to /etc/initramfs-tools/hooks/tw220-firmware
+# Includes only the TW220 ADSP firmware required for early USB-C VBUS/Type-C/NVMe bring-up.
+PREREQ=""
+prereqs()
+{
+	echo "$PREREQ"
+}
+
+case "${1:-}" in
+	prereqs)
+		prereqs
+		exit 0
+		;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+for base in /usr/lib/firmware /lib/firmware; do
+	dir="$base/qcom/sc8280xp/Ntmer/tw220"
+	[ -d "$dir" ] || continue
+	for f in qcadsp8280.mbn adspr.jsn adspua.jsn battmgr.jsn; do
+		if [ -f "$dir/$f" ]; then
+			copy_file firmware "$dir/$f" "/lib/firmware/qcom/sc8280xp/Ntmer/tw220/$f"
+		fi
+	done
+	break
+done
