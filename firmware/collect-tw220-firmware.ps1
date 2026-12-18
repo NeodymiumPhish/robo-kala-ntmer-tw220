@@ -5,13 +5,15 @@ Run ON THE ROBO & KALA (Ntmer TW220) TABLET, in Windows, from an elevated PowerS
 
 Read-only. It:
   1. Copies the device-signed Qualcomm firmware the Linux DTS expects out of the Windows DriverStore,
-  2. Writes a SHA-256 manifest,
-  3. Reports Secure Boot state and whether db holds the 2023 Microsoft UEFI CA (needed by shim 16.1),
-  4. Reports BitLocker status (never prints or saves the recovery key).
+  2. Copies TW220 SSC sensor configs, socinfo, sns_reg.conf, and Windows FastRPC sensor registry into sensors-rootfs\,
+  3. Writes a SHA-256 manifest,
+  4. Reports Secure Boot state and whether db holds the 2023 Microsoft UEFI CA (needed by shim 16.1),
+  5. Reports BitLocker status (never prints or saves the recovery key).
 
 Copy the -Dest folder to your Linux build host or tablet and install it with firmware/install-firmware.sh.
-NOTE: qccdsp8280.mbn (CDSP) is backed up by this script for reference only -- NEVER install it onto Linux!
-      Starting the CDSP hangs/resets the TW220.
+NOTE: Keep qccdsp8280.mbn and qcslpi8280.mbn out of the initramfs.
+      qccdsp8280.mbn works after root mounts with kernel patch 0044 (cx/mxc proxy PDs).
+      Keep qcslpi8280.mbn unstarted unless hexagonrpcd + sensors-rootfs\ are installed (otherwise SLPI blocks AOSD).
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Dest
@@ -23,7 +25,7 @@ New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 # Names referenced by sc8280xp-ntmer-tw220.dts (firmware-name = "qcom/sc8280xp/Ntmer/tw220/...")
 $wanted = @(
     'qcadsp8280.mbn',     # audio DSP (also battery/USB-C VBUS & Type-C via pmic_glink)
-    'qccdsp8280.mbn',     # compute DSP (backup only -- do NOT install to Linux; triggers reset)
+    'qccdsp8280.mbn',     # compute DSP (works with patch 0044 after root mounts; omit from initramfs)
     'qcslpi8280.mbn',     # sensors DSP
     'qcdxkmsuc8280.mbn',  # GPU zap shader
     'qcvss8280.mbn'       # video codec (iris)
@@ -53,6 +55,66 @@ foreach ($pat in $extraPatterns) {
         }
 }
 
+# Collect TW220 SSC sensor configs, socinfo, sns_reg.conf, and FastRPC persistent registry (read-only)
+$sensorRoot = Join-Path $Dest 'sensors-rootfs'
+$cfgDst = Join-Path $sensorRoot 'sensors\config'
+$regDst = Join-Path $sensorRoot 'sensors\registry'
+$socDst = Join-Path $sensorRoot 'socinfo'
+New-Item -ItemType Directory -Force -Path $cfgDst, $regDst, $socDst | Out-Null
+
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+function Copy-LfText([string]$Src, [string]$Dst) {
+    $text = [System.IO.File]::ReadAllText($Src)
+    $text = $text.Replace("`r`n", "`n").Replace("`r", "`n")
+    [System.IO.File]::WriteAllText($Dst, $text, $utf8NoBom)
+}
+
+$sensorPkg = Get-ChildItem -Path $repo -Directory -Filter 'qcSensorsConfigQRD8280*' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$sensorCfgCount = 0
+$socCount = 0
+$hasSnsRegConf = $false
+if ($sensorPkg) {
+    $jsonHits = Get-ChildItem -Path $sensorPkg.FullName -File -Filter '*.json' -ErrorAction SilentlyContinue
+    foreach ($jf in $jsonHits) {
+        Copy-Item $jf.FullName -Destination (Join-Path $cfgDst $jf.Name) -Force
+        $sensorCfgCount++
+    }
+    $regConfSrc = Join-Path $sensorPkg.FullName 'sns_reg_config'
+    if (Test-Path $regConfSrc) {
+        Copy-LfText $regConfSrc (Join-Path $sensorRoot 'sensors\sns_reg.conf')
+        $hasSnsRegConf = $true
+    } else {
+        Write-Warning "missing sns_reg_config in $($sensorPkg.FullName)"
+    }
+    foreach ($sf in @('hw_platform', 'platform_subtype', 'platform_subtype_id', 'platform_version', 'revision', 'soc_id')) {
+        $sfSrc = Join-Path $sensorPkg.FullName $sf
+        if (Test-Path $sfSrc) {
+            Copy-LfText $sfSrc (Join-Path $socDst $sf)
+            $socCount++
+        } else {
+            Write-Warning "missing socinfo file $sf in $($sensorPkg.FullName)"
+        }
+    }
+} else {
+    Write-Warning "missing DriverStore folder matching qcSensorsConfigQRD8280* (SSC sensors will not work)"
+}
+
+$winRegSrc = @(
+    (Join-Path $env:WINDIR 'System32\fastRPC\persist\sensors\registry\registry'),
+    (Join-Path $env:ProgramData 'fastRPC\persist\sensors\registry\registry')
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+$regFileCount = 0
+if ($winRegSrc) {
+    $regFiles = Get-ChildItem -Path $winRegSrc -File -ErrorAction SilentlyContinue
+    foreach ($rf in $regFiles) {
+        Copy-Item $rf.FullName -Destination (Join-Path $regDst $rf.Name) -Force
+        $regFileCount++
+    }
+} else {
+    Write-Warning "Windows FastRPC sensor registry not found under System32 or ProgramData; created empty $regDst"
+}
+
 $manifest = Join-Path $Dest 'MANIFEST.txt'
 "Collected $(Get-Date -Format s) from $env:COMPUTERNAME" | Out-File -Encoding utf8 $manifest
 (Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model | Format-List | Out-String).Trim() |
@@ -61,6 +123,13 @@ foreach ($f in Get-ChildItem $Dest -File | Where-Object Name -ne 'MANIFEST.txt')
     $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash
     "$h  $($f.Name)  <=  $($found[$f.Name])" | Out-File -Append -Encoding utf8 $manifest
 }
+@(
+    ""
+    "--- SSC sensors (sensors-rootfs) ---"
+    ("driverstore_pkg: {0}" -f ($(if ($sensorPkg) { $sensorPkg.FullName } else { "MISSING" })))
+    ("registry_src:    {0}" -f ($(if ($winRegSrc) { $winRegSrc } else { "MISSING" })))
+    ("counts:          config/*.json=$sensorCfgCount  socinfo/*=$socCount  sns_reg.conf=$hasSnsRegConf  registry/*=$regFileCount")
+) | Out-File -Append -Encoding utf8 $manifest
 Get-Content $manifest
 
 Write-Host "`n--- Secure Boot ---"
