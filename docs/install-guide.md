@@ -61,7 +61,7 @@ Install your distro's `linux-firmware` / Qualcomm / `ath11k` / Bluetooth (`wcnhp
 sudo bash alsa-ucm-conf/install-ucm.sh [rootfs]
 ```
 
-This avoids version-pinned card names (`NtmerCorporation-TW220-NTM_N1_*`), caps speaker amplifier gains safely (`SpkrLeft/Right PA Volume 17`, `WSA_RX0/1 Digital Volume 81`), and exposes USB-C DisplayPort/HDMI audio (`HDMI0` = `MultiMedia5`/`DP0 Jack`, `HDMI1` = `MultiMedia6`/`DP1 Jack`, enabled by patch `0042`) reusing the stock X13s AudioReach topology.
+This avoids version-pinned card names (`NtmerCorporation-TW220-NTM_N1_*`), sets speaker amplifier defaults to `SpkrLeft/Right PA Volume 21` (`+6 dB`) and `WSA_RX0/1 Digital Volume 84` (`0 dB`) paired with kernel patch `0052` (recommended alongside a userspace HPF + lookahead limiter), and exposes USB-C DisplayPort/HDMI audio (`HDMI0` = `MultiMedia5`/`DP0 Jack`, `HDMI1` = `MultiMedia6`/`DP1 Jack`, enabled by patch `0042`) reusing the stock X13s AudioReach topology.
 
 ### 3e. Sensors & Auto-Rotate (`SLPI` + `hexagonrpcd` + `libssc` + `iio-sensor-proxy`)
 With `qcslpi8280.mbn` in `/usr/lib/firmware/qcom/sc8280xp/Ntmer/tw220/`, stage the Windows sensor artifacts under `/usr/share/qcom/sc8280xp/Ntmer/tw220/`:
@@ -84,13 +84,13 @@ sudo systemctl enable --now tw220-slpi.service hexagonrpcd-sdsp.service
 Note that `hexagonrpcd` rejects `SLPI`'s initial read-only registry write probes (`temp.json`, `sns_reg_version`), so `SLPI` takes ~48 s at boot to complete its handshake before accelerometer (`normal`/`tilted-up`), ambient light, and compass sensors appear; `AOSD` deep sleep remains intact once running.
 
 ### 3f. Cameras (`ov13b10`, `gc5035`, `ov9234` IR + IR Flood LED)
-Patches `0045`–`0051` and [../kernel/tw220.config](../kernel/tw220.config) enable `qcom-camss`, `i2c-qcom-cci`, rear `ov13b10` (`CSIPHY2`, `4208x3120`), front `gc5035` (`CSIPHY3` lower half, `2592x1944`), and front IR `ov9234` (`cci0_i2c1` `0x36` -> `CSIPHY3` combo upper half, `1296x734`, auto-unpacking `Y10_1X10` to MSB-aligned `Y16` in `camss-csid-gen2` + `camss-vfe` for `libcamera`/`omaface`) along with the paired PM8350C IR flood LED (`led-sources = <1>, <4>`, automatic `ov9234-ir` trigger). Raw `media-ctl`/`v4l2-ctl` pipeline links must use `SGRBG10_1X10` (FourCC `pgAA`) for `ov13b10`/`gc5035` and `Y10_1X10` -> `Y16_1X16` (FourCC `'Y16 '`) for `ov9234`.
+Patches `0045`–`0051`, `0053`–`0055`, and [../kernel/tw220.config](../kernel/tw220.config) enable `qcom-camss`, `i2c-qcom-cci`, rear `ov13b10` (`CSIPHY2`, `4208x3120`), front `gc5035` (`CSIPHY3` lower half, `2592x1944`), and front IR `ov9234` (`cci0_i2c1` `0x36` -> `CSIPHY3` combo upper half, `1296x734`, auto-unpacking `Y10_1X10` to MSB-aligned `Y16` in `camss-csid-gen2` + `camss-vfe` for `libcamera`/`omaface`) along with the paired PM8350C IR flood LED (`led-sources = <1>, <4>`, automatic `ov9234-ir` trigger). Patch `0053` fixes `camcc-sc8280xp` `titan_top_gdsc` `-110` hangs on repeated camera power cycles (rebuild initramfs/UKI if `drivers/clk/*` is bundled in the initramfs), `0054` aligns `gc5035` crop X offsets to `SGRBG10` Bayer phase, and `0055` defaults `ov13b10` binned modes to 30 fps VTS and 1.0x digital gain. With `libcamera`, prefer full-FOV `4:3` resolutions (`1280x960` front, `1600x1200` back). Raw `media-ctl`/`v4l2-ctl` pipeline links must use `SGRBG10_1X10` (FourCC `pgAA`) for `ov13b10`/`gc5035` and `Y10_1X10` -> `Y16_1X16` (FourCC `'Y16 '`) for `ov9234`.
 
-For `libcamera` (`SimpleIsp` / WirePlumber) without root, ensure the `system_heap` module loads at boot and users in group `video` can access `/dev/dma_heap/system`:
+For `libcamera` (`SimpleIsp` / WirePlumber) without root, ensure the `system_heap` module loads at boot and users in group `video` (or active seat sessions via `uaccess`) can access `/dev/dma_heap/system`:
 
 ```bash
 echo system_heap | sudo tee /etc/modules-load.d/tw220-camera.conf
-echo 'SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="video", MODE="0660"' | sudo tee /etc/udev/rules.d/60-tw220-dma-heap.rules
+echo 'SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="video", MODE="0660", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/60-tw220-dma-heap.rules
 ```
 
 ---
