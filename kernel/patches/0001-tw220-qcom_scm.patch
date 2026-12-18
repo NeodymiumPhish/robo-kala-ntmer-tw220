@@ -2,7 +2,7 @@ From: Pengyu Luo <mitltlatltl@gmail.com>
 Subject: [PATCH] firmware: qcom: scm: Allow QSEECOM on Ntmer TW220
 
 Add the Ntmer TW220 to the allowlist (EFI variables via uefisecapp).
-Rebased onto v7.4-rc7 by roko-kala-unchained.
+Rebased onto v7.4-rc7 for Ntmer TW220.
 
 Signed-off-by: Pengyu Luo <mitltlatltl@gmail.com>
 ---

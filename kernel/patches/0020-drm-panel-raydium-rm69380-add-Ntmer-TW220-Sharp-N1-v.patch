@@ -17,7 +17,7 @@ index 86769cade..5f761bc39 100644
   * Generated with linux-mdss-dsi-panel-driver-generator from vendor device tree.
   * Copyright (c) 2024 David Wronek <david@mainlining.org>
 + *
-+ * DRAFT (roko-kala-unchained): adds a second variant for the Sharp N1 panel
++ * DRAFT (tw220): adds a second variant for the Sharp N1 panel
 + * used in the Robo & Kala / Ntmer TW220. The variant data comes from the
 + * panel XML embedded in the TW220 DSDT (\_SB.GPU0._ROM) and the brightness
 + * encoding from \_SB.GPU0.BLCP. Not yet tested on hardware.
